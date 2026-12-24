@@ -121,8 +121,9 @@ export class AniwaffleVoice extends MastraVoice {
       throw new Error(`Aniwaffle has no output format "${outputFormat}". Use one of: mp3, wav, ${NATIVE_FORMATS.join(', ')}.`);
     }
     const ownKey = options.idempotencyKey;
-    if (ownKey !== undefined && (options.stream || !/^[\x21-\x7e]{1,200}$/.test(ownKey))) {
-      throw new Error('idempotencyKey must have 1 to 200 ASCII characters without spaces, and does not work with stream: true.');
+    // Mastra's server passes options on from JSON unchecked, so this can be anything.
+    if (ownKey !== undefined && (typeof ownKey !== 'string' || options.stream || !/^[\x21-\x7e]{1,200}$/.test(ownKey))) {
+      throw new Error('idempotencyKey must be a string of 1 to 200 ASCII characters without spaces. Omit it with stream: true.');
     }
 
     const call = new Call(options.abortSignal);

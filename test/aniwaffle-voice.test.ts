@@ -31,6 +31,8 @@ const server = createServer(async (request, response) => {
   if (request.url === '/v1/tts/stream-tokens' && request.headers.authorization === 'Bearer test-key') {
     return json(response, 201, { token: 'one+time' });
   }
+  // Without a key, the same line would be charged twice.
+  if (/\/(speech|tts)$/.test(request.url!) && !request.headers['idempotency-key']) return json(response, 500, { detail: 'No key' });
   answer(request, response);
 });
 const sockets = new WebSocketServer({
@@ -400,9 +402,31 @@ describe('speak with stream: true', () => {
     onStream = socket =>
       send(socket, { event: 'error', code: 'invalid_voice', detail: 'No such voice.', request_id: 'rq_1', retryable: false });
     await expect(createVoice().speak('Hi', { stream: true })).rejects.toMatchObject({
-      message: `No such voice. (invalid_voice, request rq_1)${charged}`,
+      message: 'No such voice. (invalid_voice, request rq_1)',
       code: 'invalid_voice',
       requestId: 'rq_1',
+      retryable: false,
+    });
+  });
+
+  it('keeps the advice to try again when a stream is refused, but not once there is audio', async () => {
+    const refusal = { event: 'error', code: 'rate_limited', detail: 'Busy.', retryable: true };
+    onStream = socket => send(socket, refusal);
+    await expect(createVoice().speak('Hi', { stream: true })).rejects.toMatchObject({ message: 'Busy. (rate_limited)', retryable: true });
+    for (const code of ['rate_limited', 'invalid_voice']) {
+      onStream = socket => {
+        send(socket, audio('one'));
+        send(socket, { ...refusal, code });
+      };
+      const stream = await createVoice().speak('Hi', { stream: true });
+      await expect(read(stream)).rejects.toMatchObject({ message: `Busy. (${code})${charged}`, retryable: false });
+    }
+  });
+
+  it('warns about the charge at any other error, also without audio', async () => {
+    onStream = socket => send(socket, { event: 'error', code: 'provider_unavailable', detail: 'Down.', retryable: true });
+    await expect(createVoice().speak('Hi', { stream: true })).rejects.toMatchObject({
+      message: `Down. (provider_unavailable)${charged}`,
       retryable: false,
     });
   });

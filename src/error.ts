@@ -23,7 +23,6 @@ export class AniwaffleError extends Error {
   }
 }
 
-/** The failure of a stream after its text was sent. */
 export function withCharge(error: AniwaffleError): AniwaffleError {
   const note = 'The audio sent so far may have been charged. Speaking the line again is a new order.';
   return new AniwaffleError(`${error.message} ${note}`, { ...error, retryable: false });

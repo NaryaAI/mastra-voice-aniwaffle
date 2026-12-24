@@ -71,7 +71,7 @@ new AniwaffleVoice({
 | `outputFormat` | `mp3` (default), `wav`, `aac_44100_128`, `pcm_24000`, `pcm_44100` or `pcm_48000`. The stereo model has no AAC. PCM is 16-bit without a header. |
 | `stream` | `true` for live playback, see below |
 | `abortSignal` | An `AbortSignal` that stops the wait for the text, the request and the audio |
-| `idempotencyKey` | Your own number for this order, see below. Not with `stream: true`. |
+| `idempotencyKey` | Identifies an order, see below. A string of 1–200 printable ASCII characters without spaces. Omit with `stream: true`. |
 
 Direct the voice with [tags](https://aniwaffle.com/docs/emotion-tags) in the text. Links keep only their words, and a `<think>` block at the start of an answer is left out. Any other `[`, `<` or `\` is spoken as text.
 
@@ -79,7 +79,7 @@ Direct the voice with [tags](https://aniwaffle.com/docs/emotion-tags) in the tex
 
 ## What is charged
 
-While your process runs, speaking the same words again with the same `AniwaffleVoice` and the same settings within 23 hours returns the same recording and costs nothing. This holds for your last 1,000 different lines. That includes **Read aloud** in Mastra Studio and a new attempt after a lost connection. For a new take, or for one charge across restarts and several servers, pass your own `idempotencyKey` to `speak()`. A line with `stream: true` is a new order each time.
+By default, **Read aloud** and identical file requests on one `AniwaffleVoice` reuse an order for 23 hours from the first attempt. The voice keeps up to 1,000 requests, dropping the oldest first. Replays do not extend either limit. After expiry, eviction or a restart, another attempt can cost another order. To retry across processes, use the same `idempotencyKey` from the first call with the same API key and request. The service keeps a recording for up to 24 hours. Reusing a key with different text causes a conflict. A fresh key orders a new take. Each `stream: true` call is a new order.
 
 ## Stream
 
@@ -107,9 +107,10 @@ The list has the voices of your workspace that work with Aniwaffle's models. `co
 
 - A failure before the first audio rejects `speak()`, and Mastra Studio shows its message. A later one is an `error` of the returned audio stream, so catch errors where you read it too.
 - When Aniwaffle refuses a request or cannot be reached, the error is an `AniwaffleError`. If Aniwaffle gave a reason, that is the message, and its [error code](https://aniwaffle.com/docs/errors) is in `code`. `retryable` says whether a new attempt can help. Wrong options and empty text throw a plain `Error`.
+- An error with `status` 410 means that the recording of an order is gone. The line may already have been charged, and the message says so. The next call orders a new one. Your own `idempotencyKey` stays used up, so pass a new one.
 - A call fails when the first audio takes longer than `timeouts.firstAudio`: 30 seconds with `stream: true`, otherwise 120 seconds, because a file arrives only when all of it is ready. It also fails when it then waits for more audio for longer than `timeouts.idle`, 30 seconds. Without `stream: true`, your own pauses while reading do not count.
 - The Free plan accepts 500 characters per request and paid plans 20,000. Ask the agent for short answers, or split long text at sentence ends.
-- Aniwaffle receives the text, the names of the voice, model and format, your key, the number of the order, and the name and version of this package. See its [privacy policy](https://aniwaffle.com/privacy).
+- Aniwaffle receives the text, the names of the voice, model and format, your key, and the name and version of this package. A request for a file also has the ID of its order. See its [privacy policy](https://aniwaffle.com/privacy).
 - Aniwaffle has no speech recognition, so `listen()` throws. To listen as well, use this voice as the `output` of a [`CompositeVoice`](https://mastra.ai/reference/voice/composite-voice).
 
 ## Development

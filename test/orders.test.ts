@@ -16,13 +16,20 @@ import { AniwaffleVoice, type AniwaffleSpeakOptions, type AniwaffleVoiceConfig }
  */
 let next: ('lost' | 'partial' | 'slow' | 402 | 429 | 410)[];
 let orders: Map<string, { body: string; ready: boolean }>;
+/** Requests without a key. There must never be one. */
+let unkeyed: string[];
 let sent: { key: string; path: string; time: number }[];
 let retryAfter: string | undefined;
 
 const server = createServer(async (request, response) => {
   let body = '';
   for await (const chunk of request) body += chunk;
-  const key = String(request.headers['idempotency-key']);
+  const key = request.headers['idempotency-key'];
+  // Aniwaffle would take such a request as a new order each time.
+  if (typeof key !== 'string' || !key) {
+    unkeyed.push(request.url!);
+    return void response.writeHead(500).end();
+  }
   sent.push({ key, path: request.url!, time: Date.now() });
   const refuse = (status: number, code: string, retryable = false, headers = {}) =>
     void response.writeHead(status, headers).end(JSON.stringify({ code, retryable, detail: `${code}.`, request_id: 'rq_1' }));
@@ -68,10 +75,14 @@ beforeEach(() => {
   next = [];
   orders = new Map();
   sent = [];
+  unkeyed = [];
   retryAfter = '1';
   voice = createVoice();
 });
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  expect(unkeyed).toEqual([]);
+});
 
 it('orders the same line once, and each other request anew', async () => {
   expect([await speak(), await speak()]).toEqual(['take 1', 'take 1']);
@@ -190,10 +201,21 @@ it("uses the caller's own key and does not remember it", async () => {
 
 it('refuses a key that cannot be used', async () => {
   for (const idempotencyKey of ['', 'a b', 'a\nb', 'ü', 'x'.repeat(201)]) {
-    await expect(speak('Hi', { idempotencyKey })).rejects.toThrow('idempotencyKey must have');
+    await expect(speak('Hi', { idempotencyKey })).rejects.toThrow('idempotencyKey must be a string of 1 to 200');
   }
-  await expect(speak('Hi', { stream: true, idempotencyKey: 'mine' } as object)).rejects.toThrow('does not work with stream: true');
+  await expect(speak('Hi', { stream: true, idempotencyKey: 'mine' } as object)).rejects.toThrow('Omit it with stream: true');
   expect(sent).toEqual([]);
+});
+
+it.each([0, 1, false, true, null, {}, []])('refuses %j as a key, because JSON can hold it', async idempotencyKey => {
+  await expect(speak('Hi', { idempotencyKey } as object)).rejects.toThrow('idempotencyKey must be a string');
+  expect([sent, unkeyed]).toEqual([[], []]);
+});
+
+it('takes "0" as a key', async () => {
+  await speak('Hi', { idempotencyKey: '0' });
+  await speak('Hi', { idempotencyKey: '0' });
+  expect([...orders.keys()]).toEqual(['0']);
 });
 
 it('waits for a running order only until the time for the first audio is over, or an abort', async () => {

@@ -19,7 +19,6 @@ export interface Connection {
   apiKey: string;
 }
 
-/** The longest waits, in milliseconds. */
 export interface Timeouts {
   firstAudio: number;
   idle: number;
@@ -167,7 +166,6 @@ function createAudio(call: Call, read: () => void): Readable {
   return audio;
 }
 
-/** Gets speech over HTTP. Resolves with the first audio. */
 export async function fetchSpeech(
   connection: Connection,
   call: Call,
@@ -276,6 +274,8 @@ export async function streamSpeech(
         audio.push(null);
         socket.close();
       } else if (event.event === 'error') {
+        // These two are refused before anything is generated. Others can be charged even without audio.
+        if (!started && (event.code === 'invalid_voice' || event.code === 'rate_limited')) call.charged = false;
         throw toError(event, 'Aniwaffle could not finish the speech.', connection.apiKey);
       }
       // Later versions of the API may send other events.
