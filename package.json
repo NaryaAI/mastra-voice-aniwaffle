@@ -1,0 +1,63 @@
+{
+  "name": "@aniwaffle/mastra-voice",
+  "version": "0.1.0",
+  "description": "Aniwaffle text-to-speech voices for Mastra agents",
+  "keywords": [
+    "mastra",
+    "mastra-voice",
+    "aniwaffle",
+    "anime",
+    "japanese",
+    "speech",
+    "text-to-speech",
+    "tts",
+    "voice"
+  ],
+  "homepage": "https://github.com/NaryaAI/mastra-voice-aniwaffle#readme",
+  "bugs": {
+    "url": "https://github.com/NaryaAI/mastra-voice-aniwaffle/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NaryaAI/mastra-voice-aniwaffle.git"
+  },
+  "license": "BSD-2-Clause",
+  "author": "Aniwaffle",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "test": "vitest run",
+    "type-check": "tsc"
+  },
+  "peerDependencies": {
+    "@mastra/core": "^1.0.0"
+  },
+  "devDependencies": {
+    "@mastra/core": "^1.91.0",
+    "@types/node": "^22.19.19",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "ws": "^8.18.3"
+  }
+}
