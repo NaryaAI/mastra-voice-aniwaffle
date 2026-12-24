@@ -7,6 +7,7 @@
     "mastra-voice",
     "aniwaffle",
     "anime",
+    "english",
     "japanese",
     "speech",
     "text-to-speech",
@@ -51,7 +52,7 @@
     "type-check": "tsc"
   },
   "peerDependencies": {
-    "@mastra/core": "^1.0.0"
+    "@mastra/core": "^1.91.0"
   },
   "devDependencies": {
     "@mastra/core": "^1.91.0",
