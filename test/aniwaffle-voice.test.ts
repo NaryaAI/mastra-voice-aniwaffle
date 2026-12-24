@@ -204,7 +204,7 @@ describe('speak with stream: true', () => {
       closed = once(socket, 'close');
       send(socket, audio('one'));
     };
-    const stream = (await createVoice().speak('Hi', { stream: true })) as Readable;
+    const stream = await createVoice().speak('Hi', { stream: true });
     stream.destroy();
     await closed;
   });

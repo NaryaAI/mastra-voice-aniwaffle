@@ -22,16 +22,18 @@ ANIWAFFLE_API_KEY=awp_...
 import { Agent } from '@mastra/core/agent';
 import { AniwaffleVoice } from '@aniwaffle/mastra-voice';
 
+export const voice = new AniwaffleVoice({ speaker: 'Kohana' });
+
 export const kohana = new Agent({
   id: 'kohana',
   name: 'Kohana',
   instructions: 'You run a small cafe. Answer in Japanese, in two short sentences. No Markdown.',
   model: 'openai/gpt-4o-mini',
-  voice: new AniwaffleVoice({ speaker: 'Kohana' }),
+  voice,
 });
 ```
 
-Run `npm run dev`, chat with the agent in Mastra Studio and select **Read aloud** under a reply.
+Add `kohana` to `agents` in `src/mastra/index.ts`. Run `npm run dev`, chat with the agent in Mastra Studio and select **Read aloud** under a reply.
 
 ## Save speech to a file
 
@@ -39,8 +41,8 @@ Run `npm run dev`, chat with the agent in Mastra Studio and select **Read aloud*
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 
-const audio = await kohana.voice.speak('<happy>いらっしゃいませ！</happy>ご注文はお決まりですか？');
-await pipeline(audio!, createWriteStream('kohana.mp3'));
+const audio = await voice.speak('<happy>いらっしゃいませ！</happy>ご注文はお決まりですか？');
+await pipeline(audio, createWriteStream('kohana.mp3'));
 ```
 
 ## Options
@@ -72,18 +74,18 @@ Direct the voice with [tags](https://aniwaffle.com/docs/emotion-tags) in the tex
 With `stream: true` the first audio arrives while the rest is still being generated. The rest follows at about the speed it is spoken, so use it to play a line live, not to save a file.
 
 ```ts
-const audio = await kohana.voice.speak('おかえりなさい！', { stream: true });
-for await (const chunk of audio!) {
+const audio = await voice.speak('おかえりなさい！', { stream: true });
+for await (const chunk of audio) {
   // 16-bit mono PCM at 24 kHz
 }
 ```
 
-`outputFormat` can be a PCM format (default `pcm_24000`) or `aac_44100_128`. Destroy the stream to stop the speech.
+`outputFormat` can be a PCM format (default `pcm_24000`) or `aac_44100_128`. Call `audio.destroy()` to stop the speech.
 
 ## List voices
 
 ```ts
-const voices = await kohana.voice.getSpeakers();
+const voices = await voice.getSpeakers();
 // [{ voiceId: 'builtin_voice_068', name: 'Kohana', language: 'ja', commercialUse: 'allowed' }, ...]
 ```
 

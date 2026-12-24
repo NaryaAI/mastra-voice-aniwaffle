@@ -81,7 +81,7 @@ export class AniwaffleVoice extends MastraVoice {
   override async speak(
     input: string | NodeJS.ReadableStream,
     options: AniwaffleSpeakOptions = {},
-  ): Promise<NodeJS.ReadableStream> {
+  ): Promise<Readable> {
     const text = typeof input === 'string' ? input : await readText(input);
     if (!text.trim()) throw new Error('Input text is empty');
 
