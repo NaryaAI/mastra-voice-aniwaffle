@@ -4,7 +4,7 @@
 
 ## Install
 
-You need Node.js 22.13 or later, a [Mastra](https://mastra.ai/docs) project with `@mastra/core` 1.91 or later, and an [Aniwaffle API key](https://aniwaffle.com/app/keys).
+Requires `@mastra/core` ^1.91.0, its only runtime peer dependency. Playback in Mastra Studio was tested automatically with 1.91.0. You also need Node.js 22.13 or later, a [Mastra](https://mastra.ai/docs) project and an [Aniwaffle API key](https://aniwaffle.com/app/keys).
 
 ```bash
 npm install @aniwaffle/mastra-voice
@@ -28,7 +28,7 @@ export const voice = new AniwaffleVoice({ speaker: 'Kohana' });
 export const kohana = new Agent({
   id: 'kohana',
   name: 'Kohana',
-  instructions: 'You run a small cafe. Answer in Japanese, in two short sentences. No Markdown.',
+  instructions: "You run a small cafe. Answer in the customer's language, in two short sentences. No Markdown.",
   model: 'openai/gpt-4o-mini',
   voice,
 });
@@ -70,11 +70,16 @@ new AniwaffleVoice({
 | `model` | `waffle:0.1-flash-preview` (default), `waffle:0.1-preview` (stronger acting) or `waffle:0.1-stereo-preview` (two channels, position tags) |
 | `outputFormat` | `mp3` (default), `wav`, `aac_44100_128`, `pcm_24000`, `pcm_44100` or `pcm_48000`. The stereo model has no AAC. PCM is 16-bit without a header. |
 | `stream` | `true` for live playback, see below |
-| `abortSignal` | An `AbortSignal` that stops the request and the audio |
+| `abortSignal` | An `AbortSignal` that stops the wait for the text, the request and the audio |
+| `idempotencyKey` | Your own number for this order, see below. Not with `stream: true`. |
 
 Direct the voice with [tags](https://aniwaffle.com/docs/emotion-tags) in the text. Links keep only their words, and a `<think>` block at the start of an answer is left out. Any other `[`, `<` or `\` is spoken as text.
 
-`speak()` also takes a Node.js stream of text. It reads the text to its end before the speech starts.
+`speak()` also takes a Node.js stream of text. It reads the text to its end before the speech starts. The `timeouts` below start after that.
+
+## What is charged
+
+While your process runs, speaking the same words again with the same `AniwaffleVoice` and the same settings within 23 hours returns the same recording and costs nothing. This holds for your last 1,000 different lines. That includes **Read aloud** in Mastra Studio and a new attempt after a lost connection. For a new take, or for one charge across restarts and several servers, pass your own `idempotencyKey` to `speak()`. A line with `stream: true` is a new order each time.
 
 ## Stream
 
@@ -100,10 +105,11 @@ The list has the voices of your workspace that work with Aniwaffle's models. `co
 
 ## Good to know
 
-- A failed request throws an `AniwaffleError`. Its message is the reason Aniwaffle gives, and Mastra Studio shows it. If Aniwaffle sent an [error code](https://aniwaffle.com/docs/errors), it is in `code`. `retryable` says whether a new attempt can help.
-- A call fails when the first audio takes longer than `timeouts.firstAudio`: 30 seconds with `stream: true`, otherwise 120 seconds, because a file arrives only when all of it is ready. It also fails when the audio then stops for longer than `timeouts.idle`, 30 seconds.
+- A failure before the first audio rejects `speak()`, and Mastra Studio shows its message. A later one is an `error` of the returned audio stream, so catch errors where you read it too.
+- When Aniwaffle refuses a request or cannot be reached, the error is an `AniwaffleError`. If Aniwaffle gave a reason, that is the message, and its [error code](https://aniwaffle.com/docs/errors) is in `code`. `retryable` says whether a new attempt can help. Wrong options and empty text throw a plain `Error`.
+- A call fails when the first audio takes longer than `timeouts.firstAudio`: 30 seconds with `stream: true`, otherwise 120 seconds, because a file arrives only when all of it is ready. It also fails when it then waits for more audio for longer than `timeouts.idle`, 30 seconds. Without `stream: true`, your own pauses while reading do not count.
 - The Free plan accepts 500 characters per request and paid plans 20,000. Ask the agent for short answers, or split long text at sentence ends.
-- Aniwaffle receives the text, the names of the voice, model and format, your key, and the name and version of this package. See its [privacy policy](https://aniwaffle.com/privacy).
+- Aniwaffle receives the text, the names of the voice, model and format, your key, the number of the order, and the name and version of this package. See its [privacy policy](https://aniwaffle.com/privacy).
 - Aniwaffle has no speech recognition, so `listen()` throws. To listen as well, use this voice as the `output` of a [`CompositeVoice`](https://mastra.ai/reference/voice/composite-voice).
 
 ## Development

@@ -23,6 +23,12 @@ export class AniwaffleError extends Error {
   }
 }
 
+/** The failure of a stream after its text was sent. */
+export function withCharge(error: AniwaffleError): AniwaffleError {
+  const note = 'The audio sent so far may have been charged. Speaking the line again is a new order.';
+  return new AniwaffleError(`${error.message} ${note}`, { ...error, retryable: false });
+}
+
 /** Makes text from a server fit for a log: one line, not endless, and without the key if it is repeated there. */
 export function clean(value: unknown, apiKey: string, maxLength = MAX_FIELD_LENGTH): string | undefined {
   if (typeof value !== 'string') return undefined;

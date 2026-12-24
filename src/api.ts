@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Call } from './call.js';
 import { AniwaffleError, clean, toError } from './error.js';
 import { VERSION } from './version.js';
@@ -57,7 +58,8 @@ function clientHeader(baseURL: string): Record<string, string> {
 }
 
 /** Sends a request and returns the response, or throws the reason Aniwaffle gives. */
-async function request({ baseURL, apiKey }: Connection, call: Call, path: string, body?: unknown): Promise<Response> {
+async function request(connection: Connection, call: Call, path: string, body?: unknown, key?: string): Promise<Response> {
+  const { baseURL, apiKey } = connection;
   const { host } = new URL(baseURL);
   let response: Response;
   try {
@@ -67,6 +69,7 @@ async function request({ baseURL, apiKey }: Connection, call: Call, path: string
         ...clientHeader(baseURL),
         Authorization: `Bearer ${apiKey}`,
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(key && { 'Idempotency-Key': key }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'manual',
@@ -85,9 +88,14 @@ async function request({ baseURL, apiKey }: Connection, call: Call, path: string
   if (status >= 300 && status < 400) {
     throw new AniwaffleError(`${host} sent a redirect, which is not followed. Check baseURL.`, { status });
   }
-  const error = await readJson(response, MAX_ANSWER_BYTES).catch(() => undefined);
+  const answer = await readJson(response, MAX_ANSWER_BYTES).catch(() => undefined);
   call.signal.throwIfAborted();
-  throw toError(error, `Aniwaffle returned HTTP ${status}.`, apiKey, status);
+  const error = toError(answer, `Aniwaffle returned HTTP ${status}.`, apiKey, status);
+  if (status !== 409 || error.code !== 'idempotency_in_progress') throw error;
+  // The same line is being generated for an earlier call. Ask for that recording until the call's time is over.
+  const seconds = /^[1-9]\d{0,3}$/.exec(response.headers.get('retry-after') ?? '')?.[0] ?? 2;
+  await delay(Number(seconds) * 1000, undefined, { signal: call.signal }).catch(() => call.signal.throwIfAborted());
+  return request(connection, call, path, body, key);
 }
 
 async function readJson(response: Response, maxBytes: number): Promise<unknown> {
@@ -166,9 +174,10 @@ export async function fetchSpeech(
   timeouts: Timeouts,
   path: string,
   body: Record<string, unknown>,
+  key: string,
 ): Promise<Readable> {
   call.wait(timeouts.firstAudio, 'Aniwaffle sent no audio');
-  const response = await request(connection, call, path, body);
+  const response = await request(connection, call, path, body, key);
   const type = response.headers.get('content-type') ?? '';
   if (!response.body || !/^(audio\/|application\/octet-stream)/i.test(type)) {
     throw new AniwaffleError(`Aniwaffle answered without audio (${clean(type, connection.apiKey) ?? 'no content type'}).`);
@@ -275,6 +284,7 @@ export async function streamSpeech(
     socket.onopen = () =>
       guard(() => {
         socket.send(JSON.stringify({ event: 'start', request: start }));
+        call.charged = true;
         socket.send(JSON.stringify({ event: 'text', text }));
         socket.send(JSON.stringify({ event: 'stop' }));
       });

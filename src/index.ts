@@ -3,6 +3,7 @@ import { MastraVoice } from '@mastra/core/voice';
 import { createConnection, fetchSpeech, listVoices, streamSpeech, type Connection, type Timeouts } from './api.js';
 import { Call } from './call.js';
 import { AniwaffleError } from './error.js';
+import { Orders } from './orders.js';
 import { toSpeechText } from './text.js';
 import { BUILT_IN_VOICES, builtInLanguage, toVoiceId, type AniwaffleSpeaker } from './voices.js';
 
@@ -19,8 +20,7 @@ export type AniwaffleModel =
 const MAX_TEXT_LENGTH = 20_000;
 /** A whole file arrives only when all of it is ready, so its first audio takes longer than a stream's. */
 const FILE_TIMEOUT = 120_000;
-const STREAM_TIMEOUT = 30_000;
-const IDLE_TIMEOUT = 30_000;
+const DEFAULT_TIMEOUT = 30_000;
 
 const NATIVE_FORMATS = ['pcm_24000', 'pcm_44100', 'pcm_48000', 'aac_44100_128'] as const;
 
@@ -62,6 +62,8 @@ export type AniwaffleSpeakOptions = {
       stream?: false | undefined;
       /** @default 'mp3' */
       outputFormat?: AniwaffleOutputFormat | undefined;
+      /** A new one orders a new take of the same words. By default the voice remembers one per line. */
+      idempotencyKey?: string | undefined;
     }
   | {
       /**
@@ -71,6 +73,7 @@ export type AniwaffleSpeakOptions = {
       stream: true;
       /** @default 'pcm_24000' */
       outputFormat?: AniwaffleStreamFormat | undefined;
+      idempotencyKey?: undefined;
     }
 );
 
@@ -86,6 +89,7 @@ export interface AniwaffleVoiceInfo {
 export class AniwaffleVoice extends MastraVoice {
   // Private, so that printing or serializing the voice does not show the key.
   readonly #connection: Connection;
+  readonly #orders = new Orders();
   readonly #timeouts: { firstAudio: number | undefined; idle: number };
 
   constructor({ speechModel, speaker, timeouts }: AniwaffleVoiceConfig = {}) {
@@ -96,7 +100,7 @@ export class AniwaffleVoice extends MastraVoice {
     this.#connection = createConnection(speechModel?.baseURL, speechModel?.apiKey);
     this.#timeouts = {
       firstAudio: timeouts?.firstAudio === undefined ? undefined : checkTimeout(timeouts.firstAudio),
-      idle: checkTimeout(timeouts?.idle ?? IDLE_TIMEOUT),
+      idle: checkTimeout(timeouts?.idle ?? DEFAULT_TIMEOUT),
     };
   }
 
@@ -116,6 +120,10 @@ export class AniwaffleVoice extends MastraVoice {
     if (!isNative && outputFormat !== 'mp3' && outputFormat !== 'wav') {
       throw new Error(`Aniwaffle has no output format "${outputFormat}". Use one of: mp3, wav, ${NATIVE_FORMATS.join(', ')}.`);
     }
+    const ownKey = options.idempotencyKey;
+    if (ownKey !== undefined && (options.stream || !/^[\x21-\x7e]{1,200}$/.test(ownKey))) {
+      throw new Error('idempotencyKey must have 1 to 200 ASCII characters without spaces, and does not work with stream: true.');
+    }
 
     const call = new Call(options.abortSignal);
     try {
@@ -124,13 +132,20 @@ export class AniwaffleVoice extends MastraVoice {
 
       const request = { model, voice_id: voice, output_format: outputFormat };
       const timeouts: Timeouts = {
-        firstAudio: this.#timeouts.firstAudio ?? (options.stream ? STREAM_TIMEOUT : FILE_TIMEOUT),
+        firstAudio: this.#timeouts.firstAudio ?? (options.stream ? DEFAULT_TIMEOUT : FILE_TIMEOUT),
         idle: this.#timeouts.idle,
       };
       if (options.stream) return await streamSpeech(this.#connection, call, timeouts, request, text);
-      if (isNative) return await fetchSpeech(this.#connection, call, timeouts, '/tts', { ...request, text });
-      const compatible = { model, voice, input: text, response_format: outputFormat };
-      return await fetchSpeech(this.#connection, call, timeouts, '/audio/speech', compatible);
+      const path = isNative ? '/tts' : '/audio/speech';
+      const body = isNative ? { ...request, text } : { model, voice, input: text, response_format: outputFormat };
+      const key = ownKey ?? this.#orders.getKey(path, body);
+      return await fetchSpeech(this.#connection, call, timeouts, path, body, key).catch(error => {
+        if (error?.status !== 410) throw error;
+        this.#orders.forget(key);
+        const next = ownKey === undefined ? 'Speaking it again' : 'A new idempotencyKey';
+        const message = `This line may already have been charged, but its recording is gone. ${next} orders a new one.`;
+        throw new AniwaffleError(message, { ...error, retryable: false });
+      });
     } catch (error) {
       call.end(error);
       throw error;
@@ -192,10 +207,7 @@ async function readText(input: string | NodeJS.ReadableStream, signal: AbortSign
   signal.throwIfAborted();
   if (typeof input === 'string') return checkLength(input);
 
-  // Not every kind of stream has `destroy`. Without it, the next chunk ends the wait.
-  const stop = () => (input as Partial<Readable>).destroy?.(signal.reason);
-  signal.addEventListener('abort', stop);
-  try {
+  const read = async () => {
     // A character can be split between two chunks.
     const decoder = new TextDecoder();
     let text = '';
@@ -203,9 +215,14 @@ async function readText(input: string | NodeJS.ReadableStream, signal: AbortSign
       signal.throwIfAborted();
       text = checkLength(text + (typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })));
     }
-    signal.throwIfAborted();
-    return text + decoder.decode();
-  } finally {
-    signal.removeEventListener('abort', stop);
-  }
+    return checkLength(text + decoder.decode());
+  };
+  // A paused stream can ignore `destroy` until its next chunk, which may never come. So the abort does not wait for it.
+  const { promise: aborted, reject } = Promise.withResolvers<never>();
+  const stop = () => {
+    reject(signal.reason);
+    (input as Partial<Readable>).destroy?.(signal.reason);
+  };
+  signal.addEventListener('abort', stop);
+  return Promise.race([read(), aborted]).finally(() => signal.removeEventListener('abort', stop));
 }

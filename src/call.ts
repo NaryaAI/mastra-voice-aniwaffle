@@ -1,4 +1,4 @@
-import { AniwaffleError } from './error.js';
+import { AniwaffleError, withCharge } from './error.js';
 
 /**
  * The life of one call to Aniwaffle. A failure, an abort by the caller, a wait
@@ -10,6 +10,8 @@ export class Call {
   readonly #abortSignal: AbortSignal | undefined;
   readonly #onAbort = () => this.end(this.#abortSignal!.reason);
   #timer: NodeJS.Timeout | undefined;
+  /** Set when a stream's text has been sent. Unlike a file, it cannot be had again for free. */
+  charged = false;
 
   constructor(abortSignal?: AbortSignal) {
     this.#abortSignal = abortSignal;
@@ -39,6 +41,7 @@ export class Call {
   end(reason?: unknown): void {
     this.rest();
     this.#abortSignal?.removeEventListener('abort', this.#onAbort);
+    if (this.charged && reason instanceof AniwaffleError) reason = withCharge(reason);
     this.#controller.abort(reason);
   }
 }

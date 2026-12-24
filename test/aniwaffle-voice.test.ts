@@ -50,6 +50,7 @@ sockets.on('connection', (socket, request) => {
 
 const json = (response: ServerResponse, status: number, body: unknown) =>
   void response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+const charged = ' The audio sent so far may have been charged. Speaking the line again is a new order.';
 const speech = (response: ServerResponse) => response.writeHead(200, { 'content-type': 'audio/mpeg' });
 const send = (socket: WebSocket, event: unknown) => socket.send(JSON.stringify(event));
 const audio = (text: string) => ({ event: 'audio', audio: Buffer.from(text).toString('base64') });
@@ -209,6 +210,10 @@ describe('speak', () => {
     expect(chunks).toBeLessThan(30);
     await expect(createVoice().speak('x'.repeat(20_001))).rejects.toThrow('longer than 20,000');
     expect(requests).toEqual([]);
+    // The last byte is the start of a character that never comes, which counts as one.
+    const cut = Buffer.concat([Buffer.alloc(20_000, 'x'), Buffer.from([0xe3])]);
+    await expect(createVoice().speak(Readable.from([cut]))).rejects.toThrow('longer than 20,000');
+    expect(requests).toEqual([]);
     await read(await createVoice().speak('x'.repeat(20_000)));
   });
 
@@ -275,6 +280,50 @@ describe('speak', () => {
       setTimeout(() => response.destroy(), 20);
     };
     await expect(read(await createVoice().speak('Hi'))).rejects.toThrow('Lost the connection to Aniwaffle');
+  });
+
+  it.each(['Readable.from', 'PassThrough', 'no destroy'])('can be aborted while the text is paused: %s', async kind => {
+    let resume!: () => void;
+    async function* paused() {
+      yield 'Hi';
+      await new Promise<void>(resolve => (resume = resolve));
+      yield 'again';
+    }
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const text = kind === 'PassThrough' ? new PassThrough() : kind === 'no destroy' ? (paused() as unknown as Readable) : Readable.from(paused());
+    if (text instanceof PassThrough) text.write('Hi');
+    const abort = new AbortController();
+    const remove = vi.spyOn(abort.signal, 'removeEventListener');
+    const speaking = createVoice().speak(text, { abortSignal: abort.signal });
+    await delay(20);
+    const reason = new Error('stop');
+    abort.abort(reason);
+    expect(await Promise.race([speaking.catch(error => error), delay(200, 'still waiting')])).toBe(reason);
+    if (kind !== 'no destroy') expect(text.destroyed).toBe(true);
+    expect(remove).toHaveBeenCalled();
+    // The text goes on after all. Nobody waits for it any more, and nothing is ordered.
+    resume?.();
+    await delay(20);
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+  });
+
+  it('leaves the text alone once it has been read', async () => {
+    const abort = new AbortController();
+    const destroy = vi.fn();
+    const text = { destroy, async *[Symbol.asyncIterator]() { yield 'Hi'; } } as unknown as Readable;
+    await createVoice().speak(text, { abortSignal: abort.signal });
+    abort.abort();
+    expect(destroy).not.toHaveBeenCalled();
+  });
+
+  it('ends with the exact reason, also with null', async () => {
+    const abort = new AbortController();
+    const speaking = createVoice().speak(new PassThrough(), { abortSignal: abort.signal });
+    abort.abort(null);
+    await expect(speaking.catch(error => ({ error }))).resolves.toEqual({ error: null });
   });
 
   it('stops when the caller aborts or destroys the audio', async () => {
@@ -351,7 +400,7 @@ describe('speak with stream: true', () => {
     onStream = socket =>
       send(socket, { event: 'error', code: 'invalid_voice', detail: 'No such voice.', request_id: 'rq_1', retryable: false });
     await expect(createVoice().speak('Hi', { stream: true })).rejects.toMatchObject({
-      message: 'No such voice. (invalid_voice, request rq_1)',
+      message: `No such voice. (invalid_voice, request rq_1)${charged}`,
       code: 'invalid_voice',
       requestId: 'rq_1',
       retryable: false,
@@ -364,12 +413,19 @@ describe('speak with stream: true', () => {
       send(socket, { event: 'error', code: 'provider_error', detail: 'Try again.', retryable: true });
     };
     const stream = await createVoice().speak('Hi', { stream: true });
-    await expect(read(stream)).rejects.toMatchObject({ code: 'provider_error', retryable: true });
+    await expect(read(stream)).rejects.toMatchObject({
+      message: `Try again. (provider_error)${charged}`,
+      code: 'provider_error',
+      retryable: false,
+    });
   });
 
   it('reports a lost connection', async () => {
     onStream = socket => socket.terminate();
-    await expect(createVoice().speak('Hi', { stream: true })).rejects.toThrow('Lost the connection to Aniwaffle');
+    await expect(createVoice().speak('Hi', { stream: true })).rejects.toMatchObject({
+      message: `Lost the connection to Aniwaffle before the speech finished.${charged}`,
+      retryable: false,
+    });
   });
 
   it.each([
@@ -379,7 +435,7 @@ describe('speak with stream: true', () => {
     ['bytes', Buffer.from([1, 2])],
   ])('fails cleanly at %s', async (_, message) => {
     onStream = socket => socket.send(message);
-    await expect(createVoice().speak('Hi', { stream: true })).rejects.toThrow(/^Aniwaffle sent an answer that cannot be read\.$/);
+    await expect(createVoice().speak('Hi', { stream: true })).rejects.toThrow(/^Aniwaffle sent an answer that cannot be read\. The audio/);
     onStream = socket => {
       send(socket, audio('one'));
       socket.send(message);
@@ -405,7 +461,11 @@ describe('speak with stream: true', () => {
       setTimeout(() => this.onerror());
     };
     vi.stubGlobal('WebSocket', socket);
-    await expect(createVoice().speak('Hi', { stream: true })).rejects.toThrow('Lost the connection to Aniwaffle');
+    // Nothing was ordered yet, so a new attempt is safe.
+    await expect(createVoice().speak('Hi', { stream: true })).rejects.toMatchObject({
+      message: 'Lost the connection to Aniwaffle before the speech finished.',
+      retryable: true,
+    });
     expect(close).toHaveBeenCalledOnce();
   });
 
@@ -459,11 +519,11 @@ describe('speak with stream: true', () => {
   it('does not wait forever for a token, a connection, the first audio or the next', async () => {
     const speak = (apiKey?: string) =>
       createVoice({ timeouts: { firstAudio: 200, idle: 50 }, speechModel: { ...(apiKey && { apiKey }) } }).speak('Hi', { stream: true });
-    const noAudio = 'Aniwaffle sent no audio for 0.2 seconds.';
+    const noAudio = { message: 'Aniwaffle sent no audio for 0.2 seconds.', retryable: true };
     answer = () => {};
-    await expect(speak('other-key')).rejects.toThrow(noAudio);
+    await expect(speak('other-key')).rejects.toMatchObject(noAudio);
     acceptSockets = false;
-    await expect(speak()).rejects.toThrow(noAudio);
+    await expect(speak()).rejects.toMatchObject(noAudio);
     acceptSockets = true;
 
     let gone!: Promise<unknown>;
@@ -473,13 +533,16 @@ describe('speak with stream: true', () => {
       const timer = setInterval(() => send(socket, { event: 'something-new' }), 20);
       socket.on('close', () => clearInterval(timer));
     };
-    await expect(speak()).rejects.toThrow(noAudio);
+    await expect(speak()).rejects.toMatchObject({ message: noAudio.message + charged, retryable: false });
     await gone;
     onStream = socket => {
       gone = once(socket, 'close');
       send(socket, audio('one'));
     };
-    await expect(read(await speak())).rejects.toThrow('Aniwaffle sent no more audio for 0.05 seconds.');
+    await expect(read(await speak())).rejects.toMatchObject({
+      message: `Aniwaffle sent no more audio for 0.05 seconds.${charged}`,
+      retryable: false,
+    });
     await gone;
   });
 
@@ -528,7 +591,7 @@ describe('errors', () => {
     answer = (_, response) => json(response, 400, body);
     onStream = socket => send(socket, { event: 'error', ...body });
     const error = await createVoice().speak('Hi', { stream } as AniwaffleSpeakOptions).catch(error => error);
-    expect(error.message).toBe('Key [key] [31m is bad. (bad [key])');
+    expect(error.message).toBe(`Key [key] [31m is bad. (bad [key])${stream ? charged : ''}`);
     expect(inspect(error)).not.toContain('test-key');
   });
 
