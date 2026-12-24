@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { VERSION } from './version.js';
 
 const MAX_DETAIL_LENGTH = 1000;
 
@@ -29,6 +30,11 @@ export interface Connection {
   apiKey: string;
 }
 
+/** Tells Aniwaffle, and nobody else, which integration is calling. */
+function clientHeader(baseURL: string): Record<string, string> {
+  return /^(.+\.)?aniwaffle\.com$/.test(new URL(baseURL).hostname) ? { 'X-Aniwaffle-Client': `mastra/${VERSION}` } : {};
+}
+
 /** Sends a request and returns the response, or throws the reason Aniwaffle gives. */
 export async function request({ baseURL, apiKey }: Connection, path: string, body?: unknown): Promise<Response> {
   let response: Response;
@@ -36,6 +42,7 @@ export async function request({ baseURL, apiKey }: Connection, path: string, bod
     response = await fetch(baseURL + path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
+        ...clientHeader(baseURL),
         Authorization: `Bearer ${apiKey}`,
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
       },
@@ -70,7 +77,7 @@ export async function openSpeechStream(
   start: Record<string, unknown>,
   text: string,
 ): Promise<Readable> {
-  // The built-in WebSocket cannot send an Authorization header.
+  // A refused key is reported with its reason here, but not by a failed WebSocket handshake.
   const response = await request(connection, '/tts/stream-tokens', {});
   const { token } = (await response.json()) as { token: string };
   const url = new URL(`${connection.baseURL}/tts/stream`);
@@ -78,7 +85,7 @@ export async function openSpeechStream(
   url.searchParams.set('token', token);
 
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, { headers: clientHeader(connection.baseURL) });
     const audio = new Readable({
       read() {},
       // Closing the socket also stops the generation.

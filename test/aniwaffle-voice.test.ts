@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
@@ -65,7 +66,10 @@ beforeEach(() => {
   answer = (_, response) => void response.end('audio');
   onStream = () => {};
 });
-afterEach(() => void vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe('constructor', () => {
   it('needs a key', () => {
@@ -268,6 +272,32 @@ describe('getSpeakers', () => {
     expect(log.mock.calls.flat().join()).toContain('Invalid API key or token.');
     log.mockRestore();
   });
+});
+
+it('names the package on every call to Aniwaffle, and only there', async () => {
+  const client = `mastra/${JSON.parse(readFileSync('package.json', 'utf8')).version}`;
+  const fetch = vi.fn(async (..._: Parameters<typeof globalThis.fetch>) => Response.json({ token: 'token', voices: [] }, { status: 201 }));
+  const socket = vi.fn(function (this: { onclose(): void; close(): void }, ..._: unknown[]) {
+    this.close = () => {};
+    setTimeout(() => this.onclose());
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('WebSocket', socket);
+  const callAll = async (url?: string) => {
+    fetch.mockClear();
+    socket.mockClear();
+    const voice = createVoice({ speechModel: { baseURL: url } });
+    await voice.speak('Hi');
+    await voice.speak('Hi', { outputFormat: 'pcm_24000' });
+    await voice.getSpeakers();
+    await expect(voice.speak('Hi', { stream: true })).rejects.toThrow('Lost the connection');
+    const headers = [...fetch.mock.calls.map(call => call[1]!.headers), (socket.mock.calls[0]![1] as RequestInit).headers];
+    return headers.map(value => new Headers(value).get('x-aniwaffle-client'));
+  };
+  expect(client).toMatch(/^mastra\/[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/);
+  expect(await callAll()).toEqual(Array(5).fill(client));
+  expect(await callAll('https://jp.aniwaffle.com/v1')).toEqual(Array(5).fill(client));
+  expect(await callAll('https://notaniwaffle.com/v1')).toEqual(Array(5).fill(null));
 });
 
 it('cannot listen', async () => {
