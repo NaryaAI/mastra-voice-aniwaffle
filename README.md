@@ -1,10 +1,10 @@
 # Aniwaffle voice for Mastra
 
-[Aniwaffle](https://aniwaffle.com) text-to-speech for [Mastra](https://mastra.ai) agents: anime-style character voices in English and Japanese that act out tags such as `<happy>…</happy>` and `[laughing]`.
+[Aniwaffle](https://aniwaffle.com?utm_source=github&utm_medium=referral&utm_campaign=integration-mastra-en) text-to-speech for [Mastra](https://mastra.ai) agents: anime-style character voices in English and Japanese that act out tags such as `<happy>…</happy>` and `[laughing]`.
 
 ## Install
 
-Requires `@mastra/core` ^1.91.0, its only runtime peer dependency. Playback in Mastra Studio was tested automatically with 1.91.0. You also need Node.js 22.13 or later, a [Mastra](https://mastra.ai/docs) project and an [Aniwaffle API key](https://aniwaffle.com/app/keys).
+Requires `@mastra/core` ^1.91.0, its only runtime peer dependency. Playback in Mastra Studio was tested automatically with 1.91.0. You also need Node.js 22.13 or later, a [Mastra](https://mastra.ai/docs) project and an [Aniwaffle API key](https://aniwaffle.com/app/keys?utm_source=github&utm_medium=referral&utm_campaign=integration-mastra-en).
 
 ```bash
 npm install @aniwaffle/mastra-voice
@@ -66,14 +66,14 @@ new AniwaffleVoice({
 
 | Option | Values |
 | --- | --- |
-| `speaker` | The name of a [built-in voice](https://aniwaffle.com/docs/voices), such as `Kohana` (default), or the ID of a voice from [`getSpeakers()`](#list-voices) |
+| `speaker` | The name of a [built-in voice](https://aniwaffle.com/docs/voices?utm_source=github&utm_medium=referral&utm_campaign=integration-mastra-en), such as `Kohana` (default), or the ID of a voice from [`getSpeakers()`](#list-voices) |
 | `model` | `waffle:0.1-flash-preview` (default), `waffle:0.1-preview` (stronger acting) or `waffle:0.1-stereo-preview` (two channels, position tags) |
 | `outputFormat` | `mp3` (default), `wav`, `aac_44100_128`, `pcm_24000`, `pcm_44100` or `pcm_48000`. The stereo model has no AAC. PCM is 16-bit without a header. |
 | `stream` | `true` for live playback, see below |
 | `abortSignal` | An `AbortSignal` that stops the wait for the text, the request and the audio |
 | `idempotencyKey` | Identifies an order, see below. A string of 1–200 printable ASCII characters without spaces. Omit with `stream: true`. |
 
-Direct the voice with [tags](https://aniwaffle.com/docs/emotion-tags) in the text. Links keep only their words, and a `<think>` block at the start of an answer is left out. Any other `[`, `<` or `\` is spoken as text.
+Direct the voice with [tags](https://aniwaffle.com/docs/emotion-tags?utm_source=github&utm_medium=referral&utm_campaign=integration-mastra-en) in the text. Links keep only their words, and a `<think>` block at the start of an answer is left out. Any other `[`, `<` or `\` is spoken as text.
 
 `speak()` also takes a Node.js stream of text. It reads the text to its end before the speech starts. The `timeouts` below start after that.
 
@@ -106,7 +106,7 @@ The list has the voices of your workspace that work with Aniwaffle's models. `co
 ## Good to know
 
 - A failure before the first audio rejects `speak()`, and Mastra Studio shows its message. A later one is an `error` of the returned audio stream, so catch errors where you read it too.
-- When Aniwaffle refuses a request or cannot be reached, the error is an `AniwaffleError`. If Aniwaffle gave a reason, that is the message, and its [error code](https://aniwaffle.com/docs/errors) is in `code`. `retryable` says whether a new attempt can help. Wrong options and empty text throw a plain `Error`.
+- When Aniwaffle refuses a request or cannot be reached, the error is an `AniwaffleError`. If Aniwaffle gave a reason, that is the message, and its [error code](https://aniwaffle.com/docs/errors?utm_source=github&utm_medium=referral&utm_campaign=integration-mastra-en) is in `code`. `retryable` says whether a new attempt can help. Wrong options and empty text throw a plain `Error`.
 - An error with `status` 410 means that the recording of an order is gone. The line may already have been charged, and the message says so. The next call orders a new one. Your own `idempotencyKey` stays used up, so pass a new one.
 - A call fails when the first audio takes longer than `timeouts.firstAudio`: 30 seconds with `stream: true`, otherwise 120 seconds, because a file arrives only when all of it is ready. It also fails when it then waits for more audio for longer than `timeouts.idle`, 30 seconds. Without `stream: true`, your own pauses while reading do not count.
 - The Free plan accepts 500 characters per request and paid plans 20,000. Ask the agent for short answers, or split long text at sentence ends.
