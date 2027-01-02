@@ -1,6 +1,6 @@
 {
   "name": "@aniwaffle/mastra-voice",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Aniwaffle text-to-speech voices for Mastra agents",
   "keywords": [
     "mastra",

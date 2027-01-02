@@ -178,7 +178,7 @@ describe('speak', () => {
   it('takes the model, voice and format of the call', async () => {
     const voice = createVoice({ speaker: 'Poppy', speechModel: { name: 'waffle:0.1-preview' } });
     await read(await voice.speak('Hi', { outputFormat: 'pcm_48000' }));
-    await read(await voice.speak('Hi', { outputFormat: 'wav', speaker: 'my-voice-id', model: 'waffle:0.1-stereo-preview' }));
+    await read(await voice.speak('Hi', { outputFormat: 'wav', speaker: 'my-voice-id', model: 'waffle:1.0-asmr' }));
     expect(requests.map(({ path, body }) => ({ path, ...body }))).toEqual([
       {
         path: '/v1/tts',
@@ -189,7 +189,7 @@ describe('speak', () => {
       },
       {
         path: '/v1/audio/speech',
-        model: 'waffle:0.1-stereo-preview',
+        model: 'waffle:1.0-asmr',
         voice: 'my-voice-id',
         input: 'Hi',
         response_format: 'wav',

@@ -67,8 +67,8 @@ new AniwaffleVoice({
 | Option | Values |
 | --- | --- |
 | `speaker` | The name of a [built-in voice](https://aniwaffle.com/docs/voices?utm_source=github&utm_medium=referral&utm_campaign=integration-mastra-en), such as `Kohana` (default), or the ID of a voice from [`getSpeakers()`](#list-voices) |
-| `model` | `waffle:0.1-flash-preview` (default), `waffle:0.1-preview` (stronger acting) or `waffle:0.1-stereo-preview` (two channels, position tags) |
-| `outputFormat` | `mp3` (default), `wav`, `aac_44100_128`, `pcm_24000`, `pcm_44100` or `pcm_48000`. The stereo model has no AAC. PCM is 16-bit without a header. |
+| `model` | `waffle:0.1-flash-preview` (default), `waffle:0.1-preview` (stronger acting) or `waffle:1.0-asmr` (Waffle ASMR: two channels, position tags) |
+| `outputFormat` | `mp3` (default), `wav`, `aac_44100_128`, `pcm_24000`, `pcm_44100` or `pcm_48000`. Waffle ASMR has no AAC. PCM is 16-bit without a header. |
 | `stream` | `true` for live playback, see below |
 | `abortSignal` | An `AbortSignal` that stops the wait for the text, the request and the audio |
 | `idempotencyKey` | Identifies an order, see below. A string of 1–200 printable ASCII characters without spaces. Omit with `stream: true`. |

@@ -13,7 +13,7 @@ export { AniwaffleError, type AniwaffleSpeaker };
 export type AniwaffleModel =
   | 'waffle:0.1-flash-preview'
   | 'waffle:0.1-preview'
-  | 'waffle:0.1-stereo-preview'
+  | 'waffle:1.0-asmr'
   | (`waffle:${string}` & {});
 
 /** Counted like `text.length`. Plans can have a lower limit, which the API then names. */
